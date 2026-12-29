@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-28_
+_Last updated: 2026-12-29_
 
 SparkyFitness Server is the backend API package for the SparkyFitness monorepo. Use this file as the primary guide for work inside `SparkyFitnessServer/`.
 
@@ -422,6 +422,8 @@ When searching, ignore noisy/generated directories unless you explicitly need th
   inspect `services/challengeService.ts` (`recomputeMember`, `processScoreQueue`, `finalizeChallenge`), the pure rules in `../shared/src/challenges/scoring.ts`, the `challenge_score_queue` rows and the `queue_challenge_scores` trigger in the Challenges migration; membership and RLS in `models/challengeRepository.ts` and `is_challenge_member` in `db/rls_policies.sql`
 - Heart rate zone, max heart rate or time-in-zone issue:
   inspect `../shared/src/utils/heartRateZones.ts`, `services/heartRateZoneService.ts`, `routes/v2/heartRateZoneRoutes.ts`, then `services/healthDataHandlers.ts` (`persistWorkoutTelemetry`) and `services/exerciseEntryService.ts` (watch telemetry) for the write paths
+- Cycle data from Apple Health or Health Connect (flow, period days, spotting, ovulation tests, cervical mucus, Apple Cycle Tracking symptoms as `cycle_symptom`):
+  inspect `cycleHealthHandler` in `services/healthDataHandlers.ts` (platform from the entry's `source`; other sources stay custom measurements), the shared `parseHealthCycleRecords` and `models/cycleImportRepository.ts` (`customSymptoms` find or create a `user_custom_symptoms` row and join a non-empty `symptoms` display list). Older synced rows were moved by `db/migrations/20261229150000_move_health_cycle_data_to_cycle_hub.sql`
 - Health data or date bucketing issue:
   inspect `integrations/healthData/healthDataRoutes.ts`, `services/measurementService.ts`, and `utils/timezoneLoader.ts`
 - Writing passive all-day samples (heart rate, stress, SpO2 and the other `health_metric_samples` metrics) from a source without a server-side integration:

@@ -2,9 +2,22 @@ import { getClient } from '../db/poolManager.js';
 import {
   BUILT_IN_CYCLE_SYMPTOMS,
   cycleImportNote,
+  type CycleHealthImportFormat,
+  type CycleImportDayInput,
   type CycleImportRequest,
   type CycleImportResponse,
 } from '@workspace/shared';
+
+/**
+ * What `importCycleDays` saves: a file import's request, or the days health
+ * sync read (`parseHealthCycleRecords`), which may also carry symptoms with
+ * no built-in match, saved as the person's own cycle symptoms.
+ */
+export interface CycleImportSaveRequest {
+  format: CycleImportRequest['format'] | CycleHealthImportFormat;
+  keepUnmatchedAsNotes: boolean;
+  days: (CycleImportDayInput & { customSymptoms?: string[] })[];
+}
 
 const SYMPTOM_DISPLAY_NAME = new Map(
   BUILT_IN_CYCLE_SYMPTOMS.map((s) => [s.name, s.displayName])
@@ -44,7 +57,7 @@ function dayOf(value: string | Date): string {
 async function importCycleDays(
   userId: string,
   timezone: string,
-  request: CycleImportRequest
+  request: CycleImportSaveRequest
 ): Promise<CycleImportResponse> {
   const counts: CycleImportResponse = {
     flowDays: 0,
@@ -246,6 +259,44 @@ async function importCycleDays(
         symptomDates.push(day.date);
         symptomNames.push(SYMPTOM_DISPLAY_NAME.get(name) ?? name);
       }
+    }
+    const customNames = new Map<string, string>();
+    for (const day of days) {
+      for (const display of new Set(day.customSymptoms ?? [])) {
+        const trimmed = display.trim();
+        if (!trimmed) continue;
+        symptomDates.push(day.date);
+        symptomNames.push(trimmed);
+        customNames.set(trimmed.toLowerCase(), trimmed);
+      }
+    }
+    if (customNames.size > 0) {
+      // The person's own symptom, as the web cycle picker's "add" makes it
+      // (lower-case name, typed display name); one already there is kept.
+      await client.query(
+        `INSERT INTO user_custom_symptoms (user_id, name, display_name)
+         SELECT $1, n, d FROM unnest($2::text[], $3::text[]) AS t(n, d)
+         ON CONFLICT (user_id, name) DO NOTHING`,
+        [userId, [...customNames.keys()], [...customNames.values()]]
+      );
+      // An empty list shows every symptom; a chosen list gets the new ones.
+      await client.query(
+        `UPDATE user_cycle_display_preferences p
+            SET visible_items = jsonb_set(
+                  p.visible_items, '{enabled_items}',
+                  (p.visible_items -> 'enabled_items') || (
+                    SELECT COALESCE(jsonb_agg(n), '[]'::jsonb)
+                      FROM unnest($2::text[]) AS n
+                     WHERE NOT (p.visible_items -> 'enabled_items') ? n)),
+                updated_at = NOW()
+          WHERE p.user_id = $1 AND p.view_group = 'symptoms'
+            AND jsonb_typeof(p.visible_items -> 'enabled_items') = 'array'
+            AND jsonb_array_length(p.visible_items -> 'enabled_items') > 0
+            AND EXISTS (
+              SELECT 1 FROM unnest($2::text[]) AS n
+               WHERE NOT (p.visible_items -> 'enabled_items') ? n)`,
+        [userId, [...customNames.keys()]]
+      );
     }
     if (symptomDates.length > 0) {
       const inserted = await client.query(

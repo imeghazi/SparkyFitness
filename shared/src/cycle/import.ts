@@ -22,6 +22,17 @@ import {
 export const CYCLE_IMPORT_FORMATS = ['flo', 'csv'] as const;
 export type CycleImportFormat = (typeof CYCLE_IMPORT_FORMATS)[number];
 
+/**
+ * Sources read from a phone's health store during sync, not from a file. Kept
+ * apart from `CYCLE_IMPORT_FORMATS`, which is what the file import accepts.
+ */
+export const CYCLE_HEALTH_IMPORT_FORMATS = [
+  'apple_health',
+  'health_connect',
+] as const;
+export type CycleHealthImportFormat =
+  (typeof CYCLE_HEALTH_IMPORT_FORMATS)[number];
+
 /** Flow levels an import can set; `none` is never imported. */
 export const CYCLE_IMPORT_FLOW_LEVELS = [
   'spotting',
@@ -52,6 +63,12 @@ export interface CycleImportDay {
   flow?: CycleImportFlow;
   /** Names from `BUILT_IN_CYCLE_SYMPTOMS`. */
   symptoms: string[];
+  /**
+   * Symptoms with no built-in match, by the name to save them under as the
+   * person's own cycle symptoms. Only health sync sets it; the file import's
+   * request schema does not take it.
+   */
+  customSymptoms?: string[];
   /** Names from `BUILT_IN_MOODS`. */
   moods: string[];
   opk?: (typeof OPK_RESULTS)[number];
@@ -95,8 +112,10 @@ export interface CycleImportUnmatched {
   count: number;
 }
 
-export interface CycleImportResult {
-  format: CycleImportFormat;
+export interface CycleImportResult<
+  F extends CycleImportFormat | CycleHealthImportFormat = CycleImportFormat,
+> {
+  format: F;
   /** Sorted by date, one entry per day. */
   days: CycleImportDay[];
   /** Periods found (a period is a run of days with flow). */
@@ -333,7 +352,21 @@ class DayBook {
   }
 
   /** `today` is `YYYY-MM-DD`; nothing after it has happened, so it is left out. */
-  result(format: CycleImportFormat, today: string): CycleImportResult {
+  customSymptom(date: string, name: string): void {
+    const day = this.day(date);
+    day.customSymptoms = day.customSymptoms ?? [];
+    if (!day.customSymptoms.includes(name)) day.customSymptoms.push(name);
+  }
+
+  builtInSymptom(date: string, name: string): void {
+    const day = this.day(date);
+    if (!day.symptoms.includes(name)) day.symptoms.push(name);
+  }
+
+  result<F extends CycleImportFormat | CycleHealthImportFormat>(
+    format: F,
+    today: string
+  ): CycleImportResult<F> {
     for (const date of [...this.byDate.keys()]) {
       if (date > today) {
         this.byDate.delete(date);
@@ -345,6 +378,7 @@ class DayBook {
         (d) =>
           d.flow ||
           d.symptoms.length > 0 ||
+          (d.customSymptoms?.length ?? 0) > 0 ||
           d.moods.length > 0 ||
           d.cervicalMucus ||
           d.discharge ||
@@ -825,16 +859,257 @@ export function parseCycleImportFile(
  * `keepUnmatched` is on, what had no place here, each prefixed with the
  * source's name (e.g. `Flo: Symptom: Acne`).
  */
+const NOTE_PREFIX: Record<CycleImportFormat | CycleHealthImportFormat, string> =
+  {
+    flo: 'Flo', // i18n-ignore
+    csv: 'Import', // i18n-ignore
+    apple_health: 'Apple Health', // i18n-ignore
+    health_connect: 'Health Connect', // i18n-ignore
+  };
+
 export function cycleImportNote(
   day: CycleImportDay,
-  format: CycleImportFormat,
+  format: CycleImportFormat | CycleHealthImportFormat,
   keepUnmatched: boolean
 ): string | null {
-  const prefix = format === 'flo' ? 'Flo' : 'Import'; // i18n-ignore
+  const prefix = NOTE_PREFIX[format];
   const lines = [
     ...(day.note ? [day.note] : []),
     ...(keepUnmatched ? day.unmatched.map((text) => `${prefix}: ${text}`) : []),
   ];
   if (lines.length === 0) return null;
   return lines.join('\n').slice(0, CYCLE_IMPORT_MAX_NOTE_LENGTH);
+}
+
+// --- Apple Health and Health Connect ---------------------------------------
+
+/**
+ * One cycle record as the mobile app uploads it to `/api/health-data`: the
+ * record `type`, the calendar day, and the platform's own enum value. Cycle
+ * symptoms (Apple Health only) also name their HealthKit type in `symptom`.
+ */
+export interface HealthCycleRecord {
+  type: string;
+  date: unknown;
+  value: unknown;
+  symptom?: unknown;
+}
+
+/**
+ * The HealthKit symptom types the Health app's Cycle Tracking offers. HealthKit
+ * does not mark a symptom as cycle related; this list is what the app reads and
+ * imports as cycle symptoms.
+ */
+export const HEALTHKIT_CYCLE_SYMPTOM_TYPES = [
+  'AbdominalCramps',
+  'Acne',
+  'AppetiteChanges',
+  'BladderIncontinence',
+  'Bloating',
+  'BreastPain',
+  'Chills',
+  'Constipation',
+  'Diarrhea',
+  'DrySkin',
+  'Fatigue',
+  'HairLoss',
+  'Headache',
+  'HotFlashes',
+  'LowerBackPain',
+  'MemoryLapse',
+  'MoodChanges',
+  'Nausea',
+  'NightSweats',
+  'PelvicPain',
+  'SleepChanges',
+  'VaginalDryness',
+] as const;
+export type HealthKitCycleSymptomType =
+  (typeof HEALTHKIT_CYCLE_SYMPTOM_TYPES)[number];
+
+/** HealthKit symptom type → built-in cycle symptom, or a custom symptom's name. */
+const HEALTHKIT_SYMPTOM_MAP: Record<
+  Exclude<HealthKitCycleSymptomType, 'AppetiteChanges'>,
+  { builtIn: string } | { custom: string }
+> = {
+  AbdominalCramps: { builtIn: 'cramps' },
+  Acne: { builtIn: 'acne' },
+  Bloating: { builtIn: 'bloating' },
+  BreastPain: { builtIn: 'tender_breasts' },
+  Chills: { builtIn: 'chills' },
+  Constipation: { builtIn: 'constipation' },
+  Diarrhea: { builtIn: 'diarrhea' },
+  DrySkin: { builtIn: 'dry_skin' },
+  Fatigue: { builtIn: 'fatigue' },
+  Headache: { builtIn: 'headache' },
+  HotFlashes: { builtIn: 'hot_flashes' },
+  LowerBackPain: { builtIn: 'backache' },
+  MemoryLapse: { builtIn: 'brain_fog' },
+  MoodChanges: { builtIn: 'mood_swings' },
+  Nausea: { builtIn: 'nausea' },
+  NightSweats: { builtIn: 'night_sweats' },
+  PelvicPain: { builtIn: 'pelvic_pain' },
+  // No built-in cycle symptom: saved as the person's own.
+  BladderIncontinence: { custom: 'Bladder incontinence' }, // i18n-ignore
+  HairLoss: { custom: 'Hair loss' }, // i18n-ignore
+  SleepChanges: { custom: 'Sleep changes' }, // i18n-ignore
+  VaginalDryness: { custom: 'Vaginal dryness' }, // i18n-ignore
+};
+
+/** `HKCategoryValueVaginalBleeding`: 5 is "none". */
+const HEALTHKIT_FLOW = new Map<number, CycleImportFlow>([
+  [1, 'medium'], // unspecified
+  [2, 'light'],
+  [3, 'medium'],
+  [4, 'heavy'],
+]);
+/** Health Connect `MenstruationFlowRecord.flow`. */
+const HEALTH_CONNECT_FLOW = new Map<number, CycleImportFlow>([
+  [0, 'medium'], // unknown
+  [1, 'light'],
+  [2, 'medium'],
+  [3, 'heavy'],
+]);
+
+type OpkResult = (typeof OPK_RESULTS)[number];
+/** `HKCategoryValueOvulationTestResult`: 3 is indeterminate. */
+const HEALTHKIT_OPK = new Map<number, OpkResult>([
+  [1, 'negative'],
+  [2, 'peak'], // luteinizing hormone surge
+  [4, 'high'], // estrogen surge
+]);
+/** Health Connect `OvulationTestRecord.result`: 0 is inconclusive. */
+const HEALTH_CONNECT_OPK = new Map<number, OpkResult>([
+  [1, 'peak'], // positive
+  [2, 'high'],
+  [3, 'negative'],
+]);
+
+/**
+ * `HKCategoryValueCervicalMucusQuality` and Health Connect's
+ * `CervicalMucusRecord.appearance` share 1 to 5 (HC 6 is "unusual").
+ */
+const HEALTH_MUCUS = new Map<number, string>([
+  [1, 'dry'],
+  [2, 'sticky'],
+  [3, 'creamy'],
+  [4, 'watery'],
+  [5, 'egg-white'],
+]);
+
+/** A day's flow from a flow record outranks a period day, then spotting. */
+const FLOW_SOURCE_RANK = { flow: 3, period: 2, spotting: 1 } as const;
+
+function healthNumber(value: unknown): number | null {
+  const n = typeof value === 'string' ? Number(value.trim()) : value;
+  return typeof n === 'number' && Number.isInteger(n) ? n : null;
+}
+
+/**
+ * Reads the cycle records a phone synced from Apple Health or Health Connect
+ * into import days. Values are the platform's own enums, so the platform
+ * decides how they read. A value that means "nothing" (no flow, a symptom
+ * marked not present) is left out; one that has no place in the cycle log (an
+ * indeterminate test) is kept as unmatched text.
+ */
+export function parseHealthCycleRecords(
+  records: readonly HealthCycleRecord[],
+  format: CycleHealthImportFormat,
+  today: string = localToday()
+): CycleImportResult<CycleHealthImportFormat> {
+  const book = new DayBook();
+  const flowRank = new Map<string, number>();
+  const isApple = format === 'apple_health';
+
+  const setFlow = (
+    date: string,
+    flow: CycleImportFlow,
+    source: keyof typeof FLOW_SOURCE_RANK
+  ) => {
+    const rank = FLOW_SOURCE_RANK[source];
+    if ((flowRank.get(date) ?? 0) > rank) return;
+    const day = book.day(date);
+    // Within one kind, the heavier level of the day wins.
+    if (
+      flowRank.get(date) === rank &&
+      day.flow &&
+      CYCLE_IMPORT_FLOW_LEVELS.indexOf(day.flow) >
+        CYCLE_IMPORT_FLOW_LEVELS.indexOf(flow)
+    ) {
+      return;
+    }
+    flowRank.set(date, rank);
+    day.flow = flow;
+  };
+
+  for (const record of records) {
+    const date = importDay(record.date);
+    if (!date) {
+      book.skip('bad_date');
+      continue;
+    }
+    const value = healthNumber(record.value);
+    switch (importKey(String(record.type ?? ''))) {
+      case 'menstruation_flow': {
+        const flow =
+          value === null
+            ? undefined
+            : (isApple ? HEALTHKIT_FLOW : HEALTH_CONNECT_FLOW).get(value);
+        if (flow) setFlow(date, flow, 'flow');
+        break;
+      }
+      case 'menstruation_period':
+        setFlow(date, 'medium', 'period');
+        break;
+      case 'intermenstrual_bleeding':
+        setFlow(date, 'spotting', 'spotting');
+        break;
+      case 'ovulation_test': {
+        const opk =
+          value === null
+            ? undefined
+            : (isApple ? HEALTHKIT_OPK : HEALTH_CONNECT_OPK).get(value);
+        if (opk) book.day(date).opk = opk;
+        else book.unmatched(date, 'Ovulation test: Inconclusive'); // i18n-ignore
+        break;
+      }
+      case 'cervical_mucus': {
+        const mucus = value === null ? undefined : HEALTH_MUCUS.get(value);
+        if (mucus) book.day(date).cervicalMucus = mucus;
+        else if (value === 6) book.unmatched(date, 'Cervical mucus: Unusual'); // i18n-ignore
+        break;
+      }
+      case 'cycle_symptom': {
+        if (!isApple) {
+          book.skip('no_category');
+          break;
+        }
+        const symptom = String(record.symptom ?? '').replace(
+          /^HKCategoryTypeIdentifier/,
+          ''
+        );
+        if (symptom === 'AppetiteChanges') {
+          // HKCategoryValueAppetiteChanges: 2 decreased, 3 increased.
+          if (value === 2) book.builtInSymptom(date, 'decreased_appetite');
+          else if (value === 3) book.builtInSymptom(date, 'increased_appetite');
+          break;
+        }
+        const mapped = Object.hasOwn(HEALTHKIT_SYMPTOM_MAP, symptom)
+          ? HEALTHKIT_SYMPTOM_MAP[symptom as keyof typeof HEALTHKIT_SYMPTOM_MAP]
+          : undefined;
+        if (!mapped) {
+          book.skip('no_category');
+          break;
+        }
+        // Severity and presence both use 1 for "not present".
+        if (value === 1) break;
+        if ('builtIn' in mapped) book.builtInSymptom(date, mapped.builtIn);
+        else book.customSymptom(date, mapped.custom);
+        break;
+      }
+      default:
+        book.skip('no_category');
+    }
+  }
+  return book.result(format, today);
 }

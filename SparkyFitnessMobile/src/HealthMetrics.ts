@@ -670,6 +670,20 @@ const ALL_HEALTH_METRICS: HealthMetric[] = [
     category: 'Reproductive',
   },
   {
+    id: 'menstruationFlow',
+    labelKey: 'healthMetrics.menstruationFlow',
+    defaultLabel: 'Menstruation Flow',
+    stateKey: 'isMenstruationFlowSyncEnabled',
+    preferenceKey: 'syncMenstruationFlowEnabled',
+    recordType: 'MenstruationFlow',
+    unit: 'level',
+    icon: require('../assets/icons/health-metrics/placeholder.png'),
+    permissions: [{ accessType: 'read', recordType: 'MenstruationFlow' }],
+    type: 'menstruation_flow',
+    platforms: ['android'],
+    category: 'Reproductive',
+  },
+  {
     id: 'ovulationTest',
     labelKey: 'healthMetrics.ovulationTest',
     defaultLabel: 'Ovulation Test',
@@ -810,6 +824,20 @@ const ALL_HEALTH_METRICS: HealthMetric[] = [
     icon: require('../assets/icons/health-metrics/women.png'),
     permissions: [{ accessType: 'read', recordType: 'IntermenstrualBleeding' }],
     type: 'intermenstrual_bleeding',
+    platforms: ['ios'],
+    category: 'Reproductive',
+  },
+  {
+    id: 'cycleSymptoms',
+    labelKey: 'healthMetrics.cycleSymptoms',
+    defaultLabel: 'Cycle Symptoms',
+    stateKey: 'isCycleSymptomsSyncEnabled',
+    preferenceKey: 'syncCycleSymptomsEnabled',
+    recordType: 'CycleSymptoms',
+    unit: 'level',
+    icon: require('../assets/icons/health-metrics/women.png'),
+    permissions: [{ accessType: 'read', recordType: 'CycleSymptoms' }],
+    type: 'cycle_symptom',
     platforms: ['ios'],
     category: 'Reproductive',
   },
@@ -1347,6 +1375,10 @@ export function getHealthMetricLabel(
     case 'intermenstrualBleeding':
       return t('healthMetrics.intermenstrualBleeding', {
         defaultValue: 'Intermenstrual Bleeding',
+      });
+    case 'cycleSymptoms':
+      return t('healthMetrics.cycleSymptoms', {
+        defaultValue: 'Cycle Symptoms',
       });
     case 'menstruationPeriod':
       return t('healthMetrics.menstruationPeriod', {

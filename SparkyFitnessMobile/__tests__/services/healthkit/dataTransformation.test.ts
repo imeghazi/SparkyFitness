@@ -619,6 +619,48 @@ describe('transformHealthRecords', () => {
     });
   });
 
+  describe('CycleSymptoms records', () => {
+    test('sends each symptom with its HealthKit type and value', () => {
+      const records = [
+        {
+          startTime: '2024-01-15T08:00:00Z',
+          endTime: '2024-01-15T09:00:00Z',
+          value: 3,
+          symptom: 'AbdominalCramps',
+        },
+        {
+          startTime: '2024-01-15T10:00:00Z',
+          endTime: '2024-01-15T11:00:00Z',
+          value: 0,
+          symptom: 'HairLoss',
+        },
+      ];
+      const result = transformHealthRecords(records, {
+        recordType: 'CycleSymptoms',
+        unit: 'level',
+        type: 'cycle_symptom',
+      });
+
+      expect(result).toHaveLength(2);
+      expect(result[0]).toMatchObject({
+        type: 'cycle_symptom',
+        value: 3,
+        symptom: 'AbdominalCramps',
+        source: 'HealthKit',
+      });
+      expect(result[1]).toMatchObject({ value: 0, symptom: 'HairLoss' });
+    });
+
+    test('leaves out a sample without its symptom type', () => {
+      const result = transformHealthRecords(
+        [{ startTime: '2024-01-15T08:00:00Z', value: 3 }],
+        { recordType: 'CycleSymptoms', unit: 'level', type: 'cycle_symptom' }
+      );
+
+      expect(result).toHaveLength(0);
+    });
+  });
+
   describe('ExerciseSession/Workout records', () => {
     test('maps known activity code to name (37 -> Running)', () => {
       const records = [

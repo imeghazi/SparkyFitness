@@ -1994,40 +1994,56 @@ describe('transformHealthRecords', () => {
     });
   });
 
-  describe('qualitative record types (skip processing)', () => {
-    test('CervicalMucus returns empty array', () => {
-      const records = [{ time: '2024-01-15T08:00:00Z', value: 3 }];
-      const result = transformHealthRecords(records, {
-        recordType: 'CervicalMucus',
-        unit: '',
+  describe('cycle records (raw Health Connect enum values)', () => {
+    test('CervicalMucus sends its appearance', () => {
+      const result = transformHealthRecords(
+        [{ time: atLocalTime('2024-01-15', '08:00'), appearance: 5 }],
+        { recordType: 'CervicalMucus', unit: 'level', type: 'cervical_mucus' }
+      );
+
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({
+        value: 5,
+        date: '2024-01-15',
         type: 'cervical_mucus',
       });
+    });
+
+    test('MenstruationFlow sends its flow level', () => {
+      const result = transformHealthRecords(
+        [{ time: atLocalTime('2024-01-15', '08:00'), flow: 3 }],
+        {
+          recordType: 'MenstruationFlow',
+          unit: 'level',
+          type: 'menstruation_flow',
+        }
+      );
+
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({ value: 3, date: '2024-01-15' });
+    });
+
+    test('OvulationTest sends its result', () => {
+      const result = transformHealthRecords(
+        [{ time: atLocalTime('2024-01-15', '08:00'), result: 1 }],
+        { recordType: 'OvulationTest', unit: 'level', type: 'ovulation_test' }
+      );
+
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({ value: 1, date: '2024-01-15' });
+    });
+
+    test('a cycle record without its value is left out', () => {
+      const result = transformHealthRecords(
+        [{ time: atLocalTime('2024-01-15', '08:00') }],
+        { recordType: 'OvulationTest', unit: 'level', type: 'ovulation_test' }
+      );
 
       expect(result).toHaveLength(0);
     });
+  });
 
-    test('MenstruationFlow returns empty array', () => {
-      const records = [{ time: '2024-01-15T08:00:00Z', value: 2 }];
-      const result = transformHealthRecords(records, {
-        recordType: 'MenstruationFlow',
-        unit: '',
-        type: 'menstruation_flow',
-      });
-
-      expect(result).toHaveLength(0);
-    });
-
-    test('OvulationTest returns empty array', () => {
-      const records = [{ time: '2024-01-15T08:00:00Z', value: 1 }];
-      const result = transformHealthRecords(records, {
-        recordType: 'OvulationTest',
-        unit: '',
-        type: 'ovulation_test',
-      });
-
-      expect(result).toHaveLength(0);
-    });
-
+  describe('qualitative record types (skip processing)', () => {
     test('SexualActivity returns empty array', () => {
       const records = [{ time: '2024-01-15T08:00:00Z', value: 1 }];
       const result = transformHealthRecords(records, {

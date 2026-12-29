@@ -10,7 +10,7 @@ Track a menstrual cycle, fertility, or a pregnancy. The Cycle Hub is off until y
 
 The first time, it asks a few questions to set it up. Turning it off later only hides it, and your history comes back when you turn it on again. If you open the Cycle tab while it is off, a short notice offers **Turn on**.
 
-While it is off, cycle data also leaves the other places it showed: the reproductive data synced from Apple Health and Health Connect, the cycle symptoms in the symptom history and calendars, and the cycle column of the symptoms CSV.
+While it is off, cycle data also leaves the other places it showed: the cycle symptoms in the symptom history and calendars, and the cycle column of the symptoms CSV.
 
 ## Set it up and log a day
 
@@ -47,6 +47,22 @@ See [Tracking modes](/features/cycle-hub/modes-comparison) for what each mode ad
 - **Ovulation and fertile window**, estimated from your logs and your history.
 - **Symptoms** from the 80 built-in ones, **moods**, **medications** and **sex**, with a protected or unprotected tag.
 - **Sleep, water, weight and energy**. A header shows today's water, sleep and weight.
+
+## From Apple Health and Health Connect
+
+When the app syncs your phone's health data, cycle records land in the Cycle Hub, not in custom measurements:
+
+| From the phone | In the Cycle Hub |
+| --- | --- |
+| Menstrual flow, period days | **Flow** (a flow level wins over a plain period day, which wins over spotting) |
+| Spotting (intermenstrual bleeding) | **Flow**: spotting |
+| Ovulation test | An ovulation test (negative, high or peak); an inconclusive one goes in the day's note |
+| Cervical mucus | **Cervical mucus** |
+| Cycle Tracking symptoms (iPhone only) | **Symptoms**, matched to the built-in ones |
+
+Turn the ones you want on in the app's **Sync** settings, under **Reproductive**. **Cycle Symptoms** reads the symptoms the Health app's Cycle Tracking offers. Bladder incontinence, hair loss, sleep changes and vaginal dryness have no built-in symptom, so the first sync adds each as your own cycle symptom. Health Connect has no symptoms to read.
+
+A day already in your log keeps what you logged, and a later change in the Health app does not change it. Basal body temperature stays a custom measurement, which the log reads.
 
 ## Calendar
 

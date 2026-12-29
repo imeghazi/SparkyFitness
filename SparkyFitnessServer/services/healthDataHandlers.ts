@@ -42,7 +42,10 @@ import {
   MAX_WORKOUT_TRACK_POINTS,
   observedMaxBpm,
   FEATURE_CUSTOM_CATEGORIES,
+  parseHealthCycleRecords,
   WORKOUT_INCOMPLETE_SERIES_KEYS,
+  type CycleHealthImportFormat,
+  type HealthCycleRecord,
   type ExerciseEntryLapsInitializer,
   type GpsTrackPoint,
   type HrSample,
@@ -69,6 +72,10 @@ import {
   upsertSamplesByDay,
 } from './healthMetricSampleWriter.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { describeError } from '../utils/errors.js';
+import cycleImportRepository from '../models/cycleImportRepository.js';
+import cycleRepository from '../models/cycleRepository.js';
+import cycleService from './cycleService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import {
   BUILT_IN_MOODS,
@@ -3962,6 +3969,138 @@ const syncedMedicationDoseHandler: HealthTypeHandler = {
 // ── Registry ────────────────────────────────────────────────────────────────
 
 // Handlers keyed by canonical type name.
+// ── Cycle (Apple Health / Health Connect → Cycle hub) ───────────────────────
+
+/** The platform whose enum values a cycle record carries, from its source. */
+function cycleFormatOfSource(source: unknown): CycleHealthImportFormat | null {
+  const key = String(source ?? '')
+    .toLowerCase()
+    .replace(/[^a-z]/g, '');
+  if (key === 'healthkit' || key === 'applehealth') return 'apple_health';
+  if (key === 'healthconnect') return 'health_connect';
+  return null;
+}
+
+/**
+ * Cycle records from health sync go into the Cycle hub through the same save
+ * as a period-history import (#1819): days already logged keep their values
+ * and a repeat adds nothing. Reproductive health is never written by someone
+ * acting for the person.
+ */
+const cycleHealthHandler: HealthTypeHandler = {
+  async handle(entry, ctx) {
+    const [outcome] = await cycleHealthHandler.handleBatch!(
+      [
+        {
+          entry,
+          parsedDate: ctx.parsedDate,
+          entryTimestamp: ctx.entryTimestamp,
+          entryHour: ctx.entryHour,
+        },
+      ],
+      ctx
+    );
+    return outcome!;
+  },
+
+  async handleBatch(entries, ctx) {
+    const outcomes: HandlerOutcome[] = new Array(entries.length);
+    if (entries.length === 0) return outcomes;
+    const actorId =
+      dbContextStorage.getStore()?.authenticatedUserId || ctx.actingUserId;
+    if (actorId && actorId !== ctx.userId) {
+      return outcomes.fill({
+        status: 'error',
+        error: 'Forbidden: cycle data can only be synced by its owner.',
+      });
+    }
+
+    const groups = new Map<
+      CycleHealthImportFormat,
+      { indexes: number[]; records: HealthCycleRecord[] }
+    >();
+    // Another source's values are not a known enum: kept as before.
+    const otherIndexes: number[] = [];
+    entries.forEach(({ entry, parsedDate }, index) => {
+      if (entry?.deleted === true) {
+        // A deletion in the health app never removes what the Cycle hub holds.
+        outcomes[index] = { status: 'skipped', reason: 'deletion not synced' };
+        return;
+      }
+      const format = cycleFormatOfSource(entry?.source);
+      if (!format) {
+        otherIndexes.push(index);
+        return;
+      }
+      const group = groups.get(format) ?? { indexes: [], records: [] };
+      group.indexes.push(index);
+      group.records.push({
+        type: TYPE_ALIASES[entry.type] ?? entry.type,
+        date: parsedDate,
+        value: entry.value,
+        symptom: entry.symptom,
+      });
+      groups.set(format, group);
+    });
+    if (otherIndexes.length > 0) {
+      const kept = await customMeasurementHandleBatch(
+        otherIndexes.map((index) => entries[index]!),
+        ctx
+      );
+      otherIndexes.forEach((index, i) => {
+        outcomes[index] = kept[i]!;
+      });
+    }
+    if (groups.size === 0) return outcomes;
+
+    const timezone = await loadUserTimezone(ctx.userId);
+    const today = todayInZone(timezone);
+    let flowChanged = false;
+    for (const [format, group] of groups) {
+      try {
+        const parsed = parseHealthCycleRecords(group.records, format, today);
+        const saved =
+          parsed.days.length > 0
+            ? await cycleImportRepository.importCycleDays(
+                ctx.userId,
+                timezone,
+                { format, keepUnmatchedAsNotes: true, days: parsed.days }
+              )
+            : null;
+        if (saved && saved.flowDays > 0) flowChanged = true;
+        for (const index of group.indexes) {
+          outcomes[index] = { status: 'success', data: saved };
+        }
+      } catch (error) {
+        const message = describeError(error);
+        log(
+          'error',
+          `[cycleHealthHandler] Saving ${group.records.length} ${format} cycle record(s) failed: ${message}`
+        );
+        for (const index of group.indexes) {
+          outcomes[index] = { status: 'error', error: message };
+        }
+      }
+    }
+    if (flowChanged) {
+      try {
+        const settings = await cycleRepository.getSettings(ctx.userId);
+        await cycleService.recomputeCycles(
+          ctx.userId,
+          settings?.birth_control_method ?? null
+        );
+      } catch (error) {
+        // The days are saved; the next cycle write derives cycles again.
+        log(
+          'warn',
+          `[cycleHealthHandler] Recomputing cycles failed: ${describeError(error)}`
+        );
+      }
+    }
+    return outcomes;
+  },
+};
+
 export const HEALTH_TYPE_HANDLERS: Record<string, HealthTypeHandler> = {
   steps: stepsHandler,
   water: waterHandler,
@@ -3993,6 +4132,12 @@ export const HEALTH_TYPE_HANDLERS: Record<string, HealthTypeHandler> = {
   blood_pressure_diastolic: bloodPressureHandler,
   Medication: syncedMedicationHandler,
   MedicationDose: syncedMedicationDoseHandler,
+  menstruation_flow: cycleHealthHandler,
+  menstruation_period: cycleHealthHandler,
+  intermenstrual_bleeding: cycleHealthHandler,
+  ovulation_test: cycleHealthHandler,
+  cervical_mucus: cycleHealthHandler,
+  cycle_symptom: cycleHealthHandler,
 };
 
 // Lookup-only normalization of incoming type spellings to canonical handler
@@ -4027,6 +4172,12 @@ export const TYPE_ALIASES: Record<string, string> = {
   toothbrushing: 'Toothbrushing',
   RestingHeartRate: 'resting_heart_rate',
   Vo2Max: 'vo2_max',
+  MenstruationFlow: 'menstruation_flow',
+  MenstruationPeriod: 'menstruation_period',
+  IntermenstrualBleeding: 'intermenstrual_bleeding',
+  OvulationTest: 'ovulation_test',
+  CervicalMucus: 'cervical_mucus',
+  CycleSymptom: 'cycle_symptom',
 };
 
 /**

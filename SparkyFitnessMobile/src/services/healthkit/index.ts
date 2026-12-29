@@ -43,6 +43,7 @@ import {
   mapDayStatisticsToMinMaxAvg,
 } from './dataAggregation';
 import { overnightBodyTemperatures } from './overnightBodyTemperature';
+import { HEALTHKIT_CYCLE_SYMPTOM_TYPES } from '@workspace/shared';
 import { BLOOD_GLUCOSE_MG_DL_PER_MMOL_L } from '../shared/dataTransformation';
 import {
   WATCH_SESSION_METADATA_KEY,
@@ -234,7 +235,15 @@ const SUPPORTED_HK_TYPES = new Set<string>([
   'HKQuantityTypeIdentifierAppleExerciseTime',
   'HKQuantityTypeIdentifierAppleStandTime',
   'HKWorkoutRouteTypeIdentifier', // GPS route attached to a workout
+  ...HEALTHKIT_CYCLE_SYMPTOM_TYPES.map(
+    (type) => `HKCategoryTypeIdentifier${type}`
+  ),
 ]);
+
+/** The Health app's Cycle Tracking symptoms, read together as one metric. */
+const CYCLE_SYMPTOM_IDENTIFIERS = HEALTHKIT_CYCLE_SYMPTOM_TYPES.map(
+  (type) => `HKCategoryTypeIdentifier${type}`
+);
 
 /**
  * Types authorized alongside a workout read so its telemetry is readable.
@@ -359,6 +368,9 @@ export const HEALTHKIT_TYPE_MAP: Record<string, string> = {
   // identifier only routes the read to the medication handler below. The
   // per-object grant covers both the list and the dose events.
   MedicationSync: 'HKUserAnnotatedMedicationTypeIdentifier',
+  // Routing only: the authorization and the reader use every identifier in
+  // CYCLE_SYMPTOM_IDENTIFIERS.
+  CycleSymptoms: 'HKCategoryTypeIdentifierAbdominalCramps',
 };
 
 // Alias for cross-platform compatibility - Android uses initHealthConnect
@@ -427,6 +439,12 @@ const healthKitAuthorizationTypes = (
             writePermissionsSet.add(identifier)
           );
           readPermissionsSet.add('HKWorkoutTypeIdentifier');
+        }
+      } else if (p.recordType === 'CycleSymptoms') {
+        if (p.accessType === 'read') {
+          CYCLE_SYMPTOM_IDENTIFIERS.forEach((identifier) =>
+            readPermissionsSet.add(identifier)
+          );
         }
       } else if (p.recordType === 'ActiveCaloriesBurned') {
         // The daily active figure can come from the Move ring (an account
@@ -1497,6 +1515,39 @@ const handleReproductiveHealth: RecordHandler = async (
     endTime: s.endDate,
     value: s.value, // Category value (enum integer)
   }));
+};
+
+// Every Cycle Tracking symptom in the window, each with its HealthKit type.
+// A type the person did not allow reads as no samples, never an error.
+const handleCycleSymptoms: RecordHandler = async (
+  _identifier,
+  startDate,
+  endDate
+) => {
+  const records: Record<string, unknown>[] = [];
+  for (const type of HEALTHKIT_CYCLE_SYMPTOM_TYPES) {
+    const samples = await queryCategorySamples(
+      `HKCategoryTypeIdentifier${type}` as Parameters<
+        typeof queryCategorySamples
+      >[0],
+      {
+        ascending: false,
+        limit: 0,
+        filter: { date: { startDate, endDate } },
+      }
+    );
+    for (const s of samples) {
+      if (!isInDateRange(new Date(s.startDate), startDate, endDate)) continue;
+      records.push({
+        startTime: s.startDate,
+        endTime: s.endDate,
+        value: s.value,
+        symptom: type,
+        metadata: s.metadata,
+      });
+    }
+  }
+  return records;
 };
 
 // Handler for Workout/ExerciseSession records
@@ -2598,6 +2649,7 @@ const RECORD_HANDLERS: Record<string, RecordHandler> = {
   MenstruationFlow: handleReproductiveHealth,
   OvulationTest: handleReproductiveHealth,
   CervicalMucus: handleReproductiveHealth,
+  CycleSymptoms: handleCycleSymptoms,
   Workout: handleWorkout,
   ExerciseSession: handleWorkout,
   BloodPressure: handleBloodPressure,
@@ -2737,6 +2789,13 @@ const probeEarliestSample = async (
   }
   if (WORKOUT_PROBE_TYPES.has(recordType)) {
     return probeWorkoutEarliest(now);
+  }
+  if (recordType === 'CycleSymptoms') {
+    const dates: (Date | null)[] = [];
+    for (const identifier of CYCLE_SYMPTOM_IDENTIFIERS) {
+      dates.push(await probeCategoryEarliest(identifier, now));
+    }
+    return minDate(dates);
   }
   if (CATEGORY_PROBE_TYPES.has(recordType)) {
     const identifier = HEALTHKIT_TYPE_MAP[recordType];

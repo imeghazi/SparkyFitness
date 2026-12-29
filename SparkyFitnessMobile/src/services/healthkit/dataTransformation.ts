@@ -479,20 +479,17 @@ DIETARY_READ_TYPES.forEach((type) => {
     isOwnRecord(rec) ? null : base(rec, metricConfig, index);
 });
 
-// Qualitative record types - pass raw value with warning
-const QUALITATIVE_TYPES = [
+// Cycle record types: the platform's own enum value goes up as it is, and the
+// server reads it (parseHealthCycleRecords in @workspace/shared).
+const CYCLE_VALUE_TYPES = [
   'CervicalMucus',
   'MenstruationFlow',
   'OvulationTest',
   'IntermenstrualBleeding',
 ];
 
-QUALITATIVE_TYPES.forEach((type) => {
-  VALUE_TRANSFORMERS[type] = (rec, metricConfig) => {
-    addLog(
-      `[HealthKitService] Qualitative record type '${metricConfig.recordType}' is not fully transformed. Passing raw value.`,
-      'WARNING'
-    );
+CYCLE_VALUE_TYPES.forEach((type) => {
+  VALUE_TRANSFORMERS[type] = (rec) => {
     const value = rec.value as number;
     const date = getDateString(rec.startTime);
     return value !== undefined && date ? { value, date } : null;
@@ -885,6 +882,26 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
     };
     output.push(attachWorkoutTelemetry(exerciseSession, rec));
   },
+};
+
+// One Cycle Tracking symptom sample (handleCycleSymptoms in index.ts): its
+// HealthKit type and severity (or appetite/presence) value, by day.
+DIRECT_TRANSFORMERS['CycleSymptoms'] = (rec, _record, metricConfig, output) => {
+  const value = rec.value;
+  const symptom = rec.symptom;
+  const date = getDateString(rec.startTime);
+  if (typeof value !== 'number' || typeof symptom !== 'string' || !date) {
+    return;
+  }
+  output.push({
+    value,
+    type: metricConfig.type,
+    date,
+    unit: metricConfig.unit,
+    source: HEALTHKIT_SOURCE,
+    symptom,
+    ...extractTimezoneMetadata(rec),
+  });
 };
 
 // ExerciseSession uses same transformer as Workout

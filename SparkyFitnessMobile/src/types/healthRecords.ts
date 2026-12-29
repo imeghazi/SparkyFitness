@@ -293,6 +293,8 @@ export interface TransformedRecord extends RecordTimezoneMetadata {
   /** Where a skin temperature was taken, so readings from two places on one
    *  source never share a baseline. */
   site?: SkinTemperatureSite;
+  /** A cycle symptom's HealthKit type (`AbdominalCramps`), for `cycle_symptom`. */
+  symptom?: string;
 }
 
 /** Sparky meal type slug derived from Health Connect MealType constant */

@@ -326,6 +326,24 @@ const VALUE_TRANSFORMERS: Record<string, ValueTransformer> = {
     return date ? { value: 1, date } : null;
   },
 
+  // Cycle records go up with Health Connect's own enum value; the server reads
+  // it (parseHealthCycleRecords in @workspace/shared).
+  MenstruationFlow: (rec) => {
+    const value = extractDirectValue(rec, 'flow');
+    const date = getDateString(rec.time);
+    return value !== null && date ? { value, date } : null;
+  },
+  OvulationTest: (rec) => {
+    const value = extractDirectValue(rec, 'result');
+    const date = getDateString(rec.time);
+    return value !== null && date ? { value, date } : null;
+  },
+  CervicalMucus: (rec) => {
+    const value = extractDirectValue(rec, 'appearance');
+    const date = getDateString(rec.time);
+    return value !== null && date ? { value, date } : null;
+  },
+
   // Percentage records
   BloodAlcoholContent: (rec) => {
     const value = extractNestedValue(rec, 'percentage', 'inPercent');
@@ -1184,12 +1202,7 @@ for (const type of [
 // Skip Types - qualitative records that should be skipped
 // ============================================================================
 
-const SKIP_TYPES = new Set([
-  'CervicalMucus',
-  'MenstruationFlow',
-  'OvulationTest',
-  'SexualActivity',
-]);
+const SKIP_TYPES = new Set(['SexualActivity']);
 
 // ============================================================================
 // Main Transform Function
