@@ -997,8 +997,8 @@ const HEALTH_MUCUS = new Map<number, string>([
   [5, 'egg-white'],
 ]);
 
-/** A day's flow from a flow record outranks a period day, then spotting. */
-const FLOW_SOURCE_RANK = { flow: 3, period: 2, spotting: 1 } as const;
+/** A day's flow from a flow record outranks a period day. */
+const FLOW_SOURCE_RANK = { flow: 2, period: 1 } as const;
 
 function healthNumber(value: unknown): number | null {
   const n = typeof value === 'string' ? Number(value.trim()) : value;
@@ -1062,7 +1062,10 @@ export function parseHealthCycleRecords(
         setFlow(date, 'medium', 'period');
         break;
       case 'intermenstrual_bleeding':
-        setFlow(date, 'spotting', 'spotting');
+        // Bleeding between periods: the Spotting symptom, never a flow
+        // level, since any flow counts as a period day and would start a
+        // cycle.
+        book.builtInSymptom(date, 'spotting');
         break;
       case 'ovulation_test': {
         const opk =

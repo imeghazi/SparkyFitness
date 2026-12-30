@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-29_
+_Last updated: 2026-12-30_
 
 SparkyFitness Server is the backend API package for the SparkyFitness monorepo. Use this file as the primary guide for work inside `SparkyFitnessServer/`.
 
@@ -423,7 +423,7 @@ When searching, ignore noisy/generated directories unless you explicitly need th
 - Heart rate zone, max heart rate or time-in-zone issue:
   inspect `../shared/src/utils/heartRateZones.ts`, `services/heartRateZoneService.ts`, `routes/v2/heartRateZoneRoutes.ts`, then `services/healthDataHandlers.ts` (`persistWorkoutTelemetry`) and `services/exerciseEntryService.ts` (watch telemetry) for the write paths
 - Cycle data from Apple Health or Health Connect (flow, period days, spotting, ovulation tests, cervical mucus, Apple Cycle Tracking symptoms as `cycle_symptom`):
-  inspect `cycleHealthHandler` in `services/healthDataHandlers.ts` (platform from the entry's `source`; other sources stay custom measurements), the shared `parseHealthCycleRecords` and `models/cycleImportRepository.ts` (`customSymptoms` find or create a `user_custom_symptoms` row and join a non-empty `symptoms` display list). Older synced rows were moved by `db/migrations/20261229150000_move_health_cycle_data_to_cycle_hub.sql`
+  inspect `cycleHealthHandler` in `services/healthDataHandlers.ts` (platform from the entry's `source`; other sources stay custom measurements), the shared `parseHealthCycleRecords` and `models/cycleImportRepository.ts` (`customSymptoms` find or create a `user_custom_symptoms` row and join a non-empty `symptoms` display list; intermenstrual bleeding is the built-in Spotting symptom, never a flow level, which would count as a period day). Older synced rows were moved by `db/migrations/20261229150000_move_health_cycle_data_to_cycle_hub.sql`
 - Health data or date bucketing issue:
   inspect `integrations/healthData/healthDataRoutes.ts`, `services/measurementService.ts`, and `utils/timezoneLoader.ts`
 - Writing passive all-day samples (heart rate, stress, SpO2 and the other `health_metric_samples` metrics) from a source without a server-side integration:

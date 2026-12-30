@@ -49,19 +49,35 @@ describe('parseHealthCycleRecords: flow', () => {
     ).toBe(flow);
   });
 
-  it('puts a flow record ahead of a period day, and both ahead of spotting', () => {
+  it('puts a flow record ahead of a period day', () => {
     const result = android([
-      { type: 'intermenstrual_bleeding', date: D, value: 1 },
       { type: 'menstruation_period', date: D, value: 1 },
       { type: 'menstruation_flow', date: D, value: 1 },
-      { type: 'intermenstrual_bleeding', date: '2026-12-02', value: 1 },
       { type: 'menstruation_period', date: '2026-12-02', value: 1 },
-      { type: 'intermenstrual_bleeding', date: '2026-12-03', value: 1 },
     ]);
     expect(dayOf(result, D)?.flow).toBe('light');
     expect(dayOf(result, '2026-12-02')?.flow).toBe('medium');
-    expect(dayOf(result, '2026-12-03')?.flow).toBe('spotting');
   });
+
+  it.each([
+    ['Apple Health', apple, 'light'],
+    ['Health Connect', android, 'medium'],
+  ])(
+    'reads %s spotting as the Spotting symptom, never a flow level',
+    (_platform, parse, flowOfTwo) => {
+      const result = parse([
+        { type: 'intermenstrual_bleeding', date: D, value: 1 },
+        { type: 'intermenstrual_bleeding', date: D, value: 1 },
+        { type: 'intermenstrual_bleeding', date: '2026-12-02', value: 1 },
+        { type: 'menstruation_flow', date: '2026-12-02', value: 2 },
+      ]);
+      expect(dayOf(result, D)?.flow).toBeUndefined();
+      expect(dayOf(result, D)?.symptoms).toEqual(['spotting']);
+      // A flow logged the same day keeps its own level.
+      expect(dayOf(result, '2026-12-02')?.flow).toBe(flowOfTwo);
+      expect(dayOf(result, '2026-12-02')?.symptoms).toEqual(['spotting']);
+    }
+  );
 
   it('keeps the heavier of two flow records on one day', () => {
     const result = apple([

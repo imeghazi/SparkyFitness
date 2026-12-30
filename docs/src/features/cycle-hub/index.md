@@ -28,13 +28,13 @@ If it does not work, the **Cycle** tab is missing. Then check the switch in **Se
 
 **Settings → Wellness → Cycle & Pregnancy** holds:
 
-| Setting | What it does |
-| --- | --- |
-| **Tracker Mode** | **Standard Cycle**, **Trying to Conceive (TTC)**, **Pregnancy Tracking**, **Postpartum** or **Menopause-aware** |
-| **Average Cycle Length (days)** and **Average Period Length (days)** | Used when your history is thin |
-| **Birth Control** | Calibrates the predictions |
-| **Terminology** | The words the hub uses for a period and a cycle |
-| **Discreet mode** | Renames the hub **Wellness** and uses a neutral icon |
+| Setting                                                              | What it does                                                                                                    |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| **Tracker Mode**                                                     | **Standard Cycle**, **Trying to Conceive (TTC)**, **Pregnancy Tracking**, **Postpartum** or **Menopause-aware** |
+| **Average Cycle Length (days)** and **Average Period Length (days)** | Used when your history is thin                                                                                  |
+| **Birth Control**                                                    | Calibrates the predictions                                                                                      |
+| **Terminology**                                                      | The words the hub uses for a period and a cycle                                                                 |
+| **Discreet mode**                                                    | Renames the hub **Wellness** and uses a neutral icon                                                            |
 
 See [Tracking modes](/features/cycle-hub/modes-comparison) for what each mode adds.
 
@@ -52,13 +52,13 @@ See [Tracking modes](/features/cycle-hub/modes-comparison) for what each mode ad
 
 When the app syncs your phone's health data, cycle records land in the Cycle Hub, not in custom measurements:
 
-| From the phone | In the Cycle Hub |
-| --- | --- |
-| Menstrual flow, period days | **Flow** (a flow level wins over a plain period day, which wins over spotting) |
-| Spotting (intermenstrual bleeding) | **Flow**: spotting |
-| Ovulation test | An ovulation test (negative, high or peak); an inconclusive one goes in the day's note |
-| Cervical mucus | **Cervical mucus** |
-| Cycle Tracking symptoms (iPhone only) | **Symptoms**, matched to the built-in ones |
+| From the phone                        | In the Cycle Hub                                                                       |
+| ------------------------------------- | -------------------------------------------------------------------------------------- |
+| Menstrual flow, period days           | **Flow** (a flow level wins over a plain period day)                                   |
+| Spotting (intermenstrual bleeding)    | The **Spotting** symptom, so it never starts a new cycle                               |
+| Ovulation test                        | An ovulation test (negative, high or peak); an inconclusive one goes in the day's note |
+| Cervical mucus                        | **Cervical mucus**                                                                     |
+| Cycle Tracking symptoms (iPhone only) | **Symptoms**, matched to the built-in ones                                             |
 
 Turn the ones you want on in the app's **Sync** settings, under **Reproductive**. **Cycle Symptoms** reads the symptoms the Health app's Cycle Tracking offers. Bladder incontinence, hair loss, sleep changes and vaginal dryness have no built-in symptom, so the first sync adds each as your own cycle symptom. Health Connect has no symptoms to read.
 

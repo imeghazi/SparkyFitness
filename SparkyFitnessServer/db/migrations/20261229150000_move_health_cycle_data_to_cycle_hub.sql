@@ -8,14 +8,17 @@
 -- rows and the categories left empty.
 --
 -- It follows the import's rule: a day already in the Cycle log keeps its flow
--- and cervical mucus, and a day that already has an ovulation test gets none.
+-- and cervical mucus, a day that already has an ovulation test gets none, and
+-- a day that already has the Spotting symptom gets it once.
 -- The value maps are the ones parseHealthCycleRecords uses
 -- (shared/src/cycle/import.ts):
 --   flow    HealthKit 1 unspecified -> medium, 2 light, 3 medium, 4 heavy,
 --           5 none; Health Connect 0 unknown -> medium, 1 light, 2 medium,
---           3 heavy; a period day -> medium; intermenstrual bleeding ->
---           spotting. Per day a flow record wins over a period day, which
---           wins over spotting, and the heavier level wins within one kind.
+--           3 heavy; a period day -> medium. Per day a flow record wins over
+--           a period day, and the heavier level wins within one kind.
+--   spotting intermenstrual bleeding -> the cycle symptom "Spotting", never a
+--           flow level: any flow counts as a period day and would start a
+--           cycle in the middle of one.
 --   mucus   1 dry, 2 sticky, 3 creamy, 4 watery, 5 egg-white (both platforms).
 --   opk     HealthKit 1 negative, 2 peak (LH surge), 4 high (estrogen surge);
 --           Health Connect 1 peak (positive), 2 high, 3 negative.
@@ -38,7 +41,6 @@ FROM (
         SELECT cm.user_id, cm.entry_date,
                CASE
                    WHEN cc.name = 'menstruation_period' THEN 'medium'
-                   WHEN cc.name = 'intermenstrual_bleeding' THEN 'spotting'
                    WHEN cm.source = 'HealthKit' THEN
                        CASE left(cm.value, 1) WHEN '1' THEN 'medium' WHEN '2' THEN 'light'
                                               WHEN '3' THEN 'medium' WHEN '4' THEN 'heavy' END
@@ -46,11 +48,11 @@ FROM (
                        CASE left(cm.value, 1) WHEN '0' THEN 'medium' WHEN '1' THEN 'light'
                                               WHEN '2' THEN 'medium' WHEN '3' THEN 'heavy' END
                END AS flow_level,
-               CASE cc.name WHEN 'menstruation_flow' THEN 3 WHEN 'menstruation_period' THEN 2 ELSE 1 END AS kind_rank
+               CASE cc.name WHEN 'menstruation_flow' THEN 2 ELSE 1 END AS kind_rank
         FROM public.custom_measurements cm
         JOIN public.custom_categories cc ON cc.id = cm.category_id
         WHERE cm.source IN ('HealthKit', 'Health Connect')
-          AND cc.name IN ('menstruation_flow', 'menstruation_period', 'intermenstrual_bleeding')
+          AND cc.name IN ('menstruation_flow', 'menstruation_period')
           AND cm.value ~ '^[0-9](\.0+)?$'
     ) d
     WHERE d.flow_level IS NOT NULL
@@ -74,6 +76,29 @@ ON CONFLICT (user_id, entry_date) DO UPDATE SET
     updated_at = now()
 WHERE (public.cycle_daily_entries.flow_level IS NULL AND EXCLUDED.flow_level IS NOT NULL)
    OR (public.cycle_daily_entries.cervical_mucus IS NULL AND EXCLUDED.cervical_mucus IS NOT NULL);
+
+-- Spotting: the cycle symptom, at noon in the person's timezone, as the cycle
+-- import logs it (symptom_entries, source 'cycle'), on days without it.
+INSERT INTO public.symptom_entries (user_id, symptom_name_snapshot, entry_date, logged_at, source)
+SELECT s.user_id, 'Spotting', s.entry_date,
+       (s.entry_date + time '12:00') AT TIME ZONE COALESCE(
+           (SELECT tz.name FROM pg_timezone_names tz
+             JOIN public.user_preferences up ON up.timezone = tz.name
+            WHERE up.user_id = s.user_id LIMIT 1),
+           'UTC'),
+       'cycle'
+FROM (
+    SELECT DISTINCT cm.user_id, cm.entry_date
+    FROM public.custom_measurements cm
+    JOIN public.custom_categories cc ON cc.id = cm.category_id
+    WHERE cm.source IN ('HealthKit', 'Health Connect')
+      AND cc.name = 'intermenstrual_bleeding'
+      AND cm.value ~ '^[0-9](\.0+)?$'
+) s
+WHERE NOT EXISTS (
+    SELECT 1 FROM public.symptom_entries e
+     WHERE e.user_id = s.user_id AND e.entry_date = s.entry_date
+       AND lower(e.symptom_name_snapshot) = 'spotting');
 
 -- Ovulation tests, at noon in the person's timezone, on days without one.
 INSERT INTO public.cycle_test_entries (user_id, entry_date, tested_at, test_type, result)
